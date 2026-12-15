@@ -152,6 +152,16 @@ function unitChecks(ok) {
   assert.deepStrictEqual(lines.filter((l) => l.w === 1).map((l) => l.x), [8, 112, 216]);
   assert.deepStrictEqual(lines.filter((l) => l.h === 1).map((l) => l.y), [0, 50]);
   ok('panel grid counts from the slice corner, lines one pixel wide');
+  const hues = new Set();
+  for (let i = 0; i < 24; i++) hues.add(C.sliceColor(i).hue);
+  assert.strictEqual(hues.size, 24, 'the first 24 slices all get a different hue');
+  for (let i = 1; i < 12; i++) {
+    const d = Math.abs(C.sliceColor(i).hue - C.sliceColor(i - 1).hue);
+    assert(Math.min(d, 360 - d) >= 120, 'neighbouring slices are far apart in hue');
+  }
+  assert.deepStrictEqual(C.sliceColor(3), C.sliceColor(3), 'the same slice always gets the same colour');
+  assert(C.sliceColor(0).light !== C.sliceColor(0).dark && C.sliceColor(5).line === '#ffffff');
+  ok('test pattern: a different colour for every slice');
   assert.strictEqual(C.coordsLabel({ crop: { x: 3744, y: 0, w: 3744, h: 416 }, place: { x: 0, y: 416, w: 3744, h: 416 } }), 'IN 3744,0 3744×416 / OUT 0,416 3744×416');
 
   // seams

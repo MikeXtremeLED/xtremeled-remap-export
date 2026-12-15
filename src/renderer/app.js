@@ -2484,12 +2484,23 @@ function makeTestPatternCanvas() {
   const slices = project.screens.flatMap((scr) => Geometry.effectiveSlices(project, scr.id));
   slices.forEach((eff, n) => {
     const i = project.slices.indexOf(eff.slice);
-    const col = colors[i % colors.length];
+    const tint = rp.sliceColors ? Conform.sliceColor(i) : null;
+    const col = tint ? tint.line : colors[i % colors.length];
     const x = eff.crop.x * k, y = eff.crop.y * k, w = eff.crop.w * k, h = eff.crop.h * k;
     g.save();
     g.beginPath();
     g.rect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
     g.clip();
+    if (tint) {
+      // this slice's own colour, on the same checker cells as the background
+      const x0 = Math.floor(x / cellW), y0 = Math.floor(y / cellH);
+      for (let cy = y0 * cellH, j = y0; cy < y + h; cy += cellH, j++) {
+        for (let cx = x0 * cellW, i = x0; cx < x + w; cx += cellW, i++) {
+          g.fillStyle = (i + j) % 2 ? tint.dark : tint.light;
+          g.fillRect(cx, cy, cellW, cellH);
+        }
+      }
+    }
     if (grid) {
       g.fillStyle = 'rgba(255,255,255,0.28)';
       fillAll(Conform.panelLines(eff.crop, grid.w, grid.h));
@@ -2507,7 +2518,7 @@ function makeTestPatternCanvas() {
     const marks = Conform.sliceMarkers(eff, grid ? { panelW: grid.w, panelH: grid.h } : {});
     g.fillStyle = '#000';
     fillAll(marks.bands);
-    g.fillStyle = col;
+    g.fillStyle = tint ? tint.teeth : col;
     fillAll(marks.teeth);
     g.fillStyle = '#fff';
     fillAll(marks.ticks);
@@ -2547,6 +2558,7 @@ function panelGridSize() {
 
 function refreshPanelGridUI() {
   const grid = rp.panelGrid;
+  $('tp-color').checked = rp.sliceColors;
   $('tp-grid').checked = grid.on;
   setField('tp-grid-w', grid.w);
   setField('tp-grid-h', grid.h);
@@ -2581,6 +2593,10 @@ function askTestPattern() {
           <label><input type="radio" name="tp-kind" value="player" /><span>Player test (${Conform.PLAYER_TEST_SECONDS} s at ${rate} fps)<small>A moving one-pixel bar and a frame counter. A player that drops frames or tears shows it here.</small></span></label>
         </div>
         <div class="row check-row">
+          <label for="m-color">Colour per slice</label>
+          <input type="checkbox" id="m-color" ${rp.sliceColors ? 'checked' : ''} />
+        </div>
+        <div class="row check-row">
           <label for="m-grid">Panel grid</label>
           <input type="checkbox" id="m-grid" ${grid.on ? 'checked' : ''} />
           <input type="text" inputmode="text" id="m-grid-w" class="num" style="width:56px" value="${grid.w}" />
@@ -2600,6 +2616,9 @@ function askTestPattern() {
   $('m-add').onclick = () => {
     const kind = document.querySelector('input[name="tp-kind"]:checked').value;
     setPanelGrid($('m-grid').checked, $('m-grid-w').value, $('m-grid-h').value);
+    rp.sliceColors = $('m-color').checked;
+    refreshPanelGridUI();
+    exportSettingsChanged();
     closeModal();
     if (kind === 'player') addPlayerTest();
     else addTestPattern();
@@ -3021,6 +3040,7 @@ const rp = {
   preflightMode: 'separate', // output mode the size check looks at (set by the last Start)
   padAcceptedKey: null, // codec + sizes the user agreed to pad (see preflightKey)
   panelGrid: { on: false, w: 104, h: 104 }, // the optional LED panel grid of the test pattern
+  sliceColors: false, // the optional colour per slice of the test pattern
 };
 let rpCanvas, rpCtx;
 let frameTimer = null;
@@ -4608,6 +4628,7 @@ function captureExportSettings() {
     dur: clampInt($('r-dur').value, 1, 3600),
     rate: $('r-rate').value,
     panelGrid: rp.panelGrid,
+    sliceColors: rp.sliceColors,
     destDir: rp.destDir,
   };
 }
@@ -4647,6 +4668,7 @@ function applyProjectExportSettings() {
   if (s.dur) $('r-dur').value = String(s.dur);
   $('r-rate').value = s.rate || 'source';
   rp.panelGrid = s.panelGrid || { on: false, w: 104, h: 104 };
+  rp.sliceColors = !!s.sliceColors;
   refreshPanelGridUI();
   rp.destDir = s.destDir || null;
   rp.destProblem = null;
@@ -6406,6 +6428,10 @@ function bindUI() {
     if (ck.active) runFrameCheck();
   };
   $('r-rate').onchange = () => { refreshCodecUI(); exportSettingsChanged(); };
+  $('tp-color').onchange = () => {
+    rp.sliceColors = $('tp-color').checked;
+    exportSettingsChanged();
+  };
   const gridFields = [$('tp-grid'), $('tp-grid-w'), $('tp-grid-h')];
   gridFields.forEach((el) => {
     el.onchange = () => setPanelGrid($('tp-grid').checked, $('tp-grid-w').value, $('tp-grid-h').value);

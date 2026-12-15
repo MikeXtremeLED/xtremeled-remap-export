@@ -411,11 +411,28 @@
     return found.sort((p, q) => p.y - q.y || p.x - q.x);
   }
 
+  // A colour of its own for slice number i (0-based), for the test pattern's "Colour per slice".
+  // The first 12 slices get 12 hues 30 degrees apart, taken 150 degrees apart in turn so neighbours
+  // never look alike; the next 12 sit in between and a touch lighter. Beyond 24 the colours repeat.
+  function sliceColor(i) {
+    const n = i % 24;
+    const round = Math.floor(n / 12);
+    const hue = (((n % 12) * 150) % 360 + round * 15) % 360;
+    const l = round ? 52 : 46;
+    return {
+      hue,
+      light: `hsl(${hue} 62% ${l}%)`,
+      dark: `hsl(${hue} 62% ${l - 18}%)`,
+      line: '#ffffff',
+      teeth: `hsl(${(hue + 180) % 360} 95% 70%)`,
+    };
+  }
+
   return {
     SEQUENCE_EXTS, MIN_SEQUENCE_FRAMES, PLAYER_TEST_SECONDS,
     detectSequences, frameFile, frameAtTime, moveSequence,
     parseTimecode, timecodeToFrames, framesToTimecode, outputTimecode,
-    sliceMarkers, panelLines, coordsLabel,
+    sliceMarkers, panelLines, coordsLabel, sliceColor,
     counterPlaces, playerTestGraph,
     mapToCrop, isScaled, compareSlice, seams,
   };
