@@ -5,7 +5,6 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = factory();
   else global.ProjectDoc = factory();
 })(typeof window !== 'undefined' ? window : globalThis, function () {
-  const REF_VIEWS = ['input', 'output'];
 
   // ---------------- fingerprint ----------------
   // JSON with sorted keys: two objects with the same content give the same text
@@ -46,47 +45,77 @@
   }
 
   // ---------------- reference images ----------------
+  // The reference image of the Input view lives in project.refs.input; each output (screen)
+  // has its own in screen.ref. Projects from before 2.1 had one shared project.refs.output:
+  // every screen gets a copy of it, so they look exactly as they did.
+  function splitOutputRef(project) {
+    const legacy = project.refs && project.refs.output;
+    if (legacy) {
+      (project.screens || []).forEach((sc) => {
+        if (!sc.ref) sc.ref = Object.assign({}, legacy);
+      });
+    }
+    if (project.refs) project.refs.output = null;
+    return project;
+  }
+
   // Replaces each embedded image by its key; remember(key, dataUrl) keeps the image itself
+  function internOne(ref, remember) {
+    if (!ref || !ref.dataUrl) return ref;
+    const key = hashText(ref.dataUrl);
+    remember(key, ref.dataUrl);
+    const kept = Object.assign({}, ref, { key });
+    delete kept.dataUrl;
+    return kept;
+  }
+
   function internRefs(project, remember) {
-    REF_VIEWS.forEach((v) => {
-      const ref = project.refs && project.refs[v];
-      if (!ref || !ref.dataUrl) return;
-      const key = hashText(ref.dataUrl);
-      remember(key, ref.dataUrl);
-      const kept = Object.assign({}, ref, { key });
-      delete kept.dataUrl;
-      project.refs[v] = kept;
+    if (project.refs && project.refs.input) project.refs.input = internOne(project.refs.input, remember);
+    (project.screens || []).forEach((sc) => {
+      if (sc.ref) sc.ref = internOne(sc.ref, remember);
     });
     return project;
   }
 
   // The project as written to a file: images embedded again, keys left out
+  function embedOne(ref, lookup) {
+    const dataUrl = ref && ref.key ? lookup(ref.key) : null;
+    if (!ref || !dataUrl) return null;
+    const kept = Object.assign({}, ref, { dataUrl });
+    delete kept.key;
+    return kept;
+  }
+
   function embedRefs(project, lookup) {
-    const refs = {};
-    REF_VIEWS.forEach((v) => {
-      const ref = project.refs && project.refs[v];
-      const dataUrl = ref && ref.key ? lookup(ref.key) : null;
-      if (!ref || !dataUrl) {
-        refs[v] = null;
-        return;
-      }
-      const kept = Object.assign({}, ref, { dataUrl });
-      delete kept.key;
-      refs[v] = kept;
+    const refs = { input: embedOne(project.refs && project.refs.input, lookup), output: null };
+    const screens = (project.screens || []).map((sc) => {
+      const copy = Object.assign({}, sc);
+      const ref = embedOne(sc.ref, lookup);
+      if (ref) copy.ref = ref;
+      else delete copy.ref;
+      return copy;
     });
-    return Object.assign({}, project, { refs });
+    return Object.assign({}, project, { refs, screens });
   }
 
   function refKeys(project) {
-    return REF_VIEWS.map((v) => project.refs && project.refs[v] && project.refs[v].key).filter(Boolean);
+    const keys = [project.refs && project.refs.input && project.refs.input.key];
+    (project.screens || []).forEach((sc) => keys.push(sc.ref && sc.ref.key));
+    return keys.filter(Boolean);
   }
 
   // ---------------- mapping replacement ----------------
   // A new mapping in an existing project: everything else stays
+  // The reference image of an output stays with the output of the same name (or the same place)
   function adoptMapping(current, imported) {
+    const screens = imported.screens.map((sc, i) => {
+      if (sc.ref) return sc;
+      const old = current.screens.find((c) => c.name === sc.name) || (current.screens.length === imported.screens.length ? current.screens[i] : null);
+      return old && old.ref ? Object.assign({}, sc, { ref: old.ref }) : sc;
+    });
     return Object.assign({}, current, {
       input: imported.input,
-      screens: imported.screens,
+      screens,
       slices: imported.slices,
     });
   }
@@ -180,7 +209,7 @@
 
   return {
     stableStringify, hashText, fingerprint, withoutFootage,
-    internRefs, embedRefs, refKeys,
+    internRefs, embedRefs, refKeys, splitOutputRef,
     adoptMapping, keepDerivedSizes, diffMapping,
   };
 });

@@ -178,6 +178,9 @@ select { width: auto; }
   overflow: hidden;
 }
 #add-popup { top: 38px; left: 10px; }
+#add-popup small { display: block; font-size: 10px; color: var(--dim); margin-top: 2px; }
+.side-hint { margin: 8px 10px; padding: 7px 9px; font-size: 11px; line-height: 1.4; color: var(--dim); background: var(--panel2); border: 1px dashed var(--border); border-radius: 5px; }
+.side-hint b { color: var(--text); font-weight: 600; }
 .popup-menu { top: 100%; left: 0; margin-top: 4px; min-width: 200px; }
 #add-popup button, .popup-menu button {
   display: block;

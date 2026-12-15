@@ -164,6 +164,12 @@ async function jobTests(ok, ff, dir) {
   assert(/_merged/.test(path.basename(both[2].outPath)));
   assert.deepStrictEqual(both[2].maskFiles, { owner: 'm:m' });
 
+  const sl = (id, screenId, enabled) => ({ id, screenId, enabled, in: { x: 0, y: 0, w: 8, h: 8 }, out: { x: 0, y: 0, w: 8, h: 8 } });
+  const oneEmpty = await ExportPlan.buildJobs({ ...base, project: { ...twoScreens, slices: [sl('x', 'a', true), sl('y', 'b', false)] }, outMode: 'separate' }, io);
+  assert.deepStrictEqual(oneEmpty.map((j) => j.screen.id), ['a'], 'an output without active slices is left out when another has content');
+  const bothFilled = await ExportPlan.buildJobs({ ...base, project: { ...twoScreens, slices: [sl('x', 'a', true), sl('y', 'b', true)] }, outMode: 'separate' }, io);
+  assert.deepStrictEqual(bothFilled.map((j) => j.screen.id), ['a', 'b']);
+
   const single = await ExportPlan.buildJobs({ ...base, project: { ...twoScreens, screens: [screens[0]] }, outMode: 'separate' }, io);
   assert.strictEqual(single[0].label, 'clip one.mov', 'one output: no arrow');
   assert(!/_left/.test(path.basename(single[0].outPath)), 'one screen: no suffix');

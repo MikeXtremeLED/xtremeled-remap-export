@@ -61,6 +61,35 @@ async function run(ok, tmp) {
   assert.strictEqual(Doc.embedRefs(withRef, () => null).refs.input, null, 'a lost image becomes no reference');
   ok('reference images: stored once under a key, embedded only in a project file');
 
+  // one reference image per output; projects from before 2.1 shared one
+  const legacy = project();
+  legacy.screens.push({ id: 'b', name: 'Output #2', width: 1920, height: 1080 });
+  legacy.refs.output = { dataUrl, name: 'old.png', opacity: 0.4 };
+  Doc.splitOutputRef(legacy);
+  assert.strictEqual(legacy.refs.output, null);
+  assert(legacy.screens.every((sc) => sc.ref && sc.ref.name === 'old.png' && sc.ref.opacity === 0.4), 'every output keeps the old shared image');
+  assert.notStrictEqual(legacy.screens[0].ref, legacy.screens[1].ref, 'copies, so changing one opacity leaves the other alone');
+  const perOut = project();
+  perOut.screens.push({ id: 'b', name: 'Output #2', width: 1920, height: 1080 });
+  perOut.screens[0].ref = { dataUrl, name: 'one.png', opacity: 0.5 };
+  perOut.screens[1].ref = { dataUrl: 'data:image/png;base64,BBBB', name: 'two.png', opacity: 0.7 };
+  const store2 = new Map();
+  Doc.internRefs(perOut, (k, v) => store2.set(k, v));
+  assert(perOut.screens.every((sc) => sc.ref.key && !sc.ref.dataUrl));
+  assert.notStrictEqual(perOut.screens[0].ref.key, perOut.screens[1].ref.key);
+  assert.strictEqual(Doc.refKeys(perOut).length, 2);
+  const file2 = JSON.parse(JSON.stringify(Doc.embedRefs(perOut, (k) => store2.get(k))));
+  assert.strictEqual(file2.screens[1].ref.dataUrl, 'data:image/png;base64,BBBB');
+  assert.strictEqual(file2.screens[1].ref.key, undefined);
+  assert.strictEqual(file2.refs.output, null);
+  const lost = Doc.embedRefs(perOut, () => null);
+  assert(lost.screens.every((sc) => sc.ref === undefined), 'a lost image becomes no reference');
+  const importedMap = { input: perOut.input, slices: [], screens: [{ id: 'n1', name: 'Output #2', width: 1920, height: 1080 }, { id: 'n2', name: 'Output #1', width: 1920, height: 1080 }] };
+  const adoptedRefs = Doc.adoptMapping(perOut, importedMap);
+  assert.strictEqual(adoptedRefs.screens[0].ref.name, 'two.png', 'a new mapping keeps each output image, matched by name');
+  assert.strictEqual(adoptedRefs.screens[1].ref.name, 'one.png');
+  ok('reference images: one per output, old shared image carried to every output');
+
   const same = Doc.diffMapping(project(), project());
   assert(same.identical && same.slicesUnchanged === 2);
   const revised = project();
