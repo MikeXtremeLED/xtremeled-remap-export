@@ -1190,6 +1190,64 @@ function sliceAt(px, py) {
   return null;
 }
 
+// What the right-click menu offers; v is the view the slice was clicked in
+function sliceMenuItems(s, v) {
+  const quarter = Geometry.netRotation(s) % 180 !== 0;
+  const sc = activeScreen();
+  const edit = (key, make) => () => {
+    const next = make();
+    pushHistory();
+    Object.assign(s[key], next);
+    refreshProps();
+    refreshSliceList();
+    draw();
+    markDirty();
+  };
+  const items = [];
+  const change = (label, key, rect) => items.push({ label, disabled: MapEdit.sameRect(s[key], rect), run: edit(key, () => rect) });
+  if (v === 'output') {
+    change('Match input rect (size & position)', 'out', MapEdit.matchOut(s, quarter, 'both'));
+    change('Match size', 'out', MapEdit.matchOut(s, quarter, 'size'));
+    change('Match position', 'out', MapEdit.matchOut(s, quarter, 'position'));
+    items.push('-');
+    const bounds = { w: sc.width, h: sc.height };
+    change('Fit in output', 'out', MapEdit.fitIn(s.out, bounds));
+    change('Center on output', 'out', MapEdit.centerIn(s.out, bounds));
+  } else {
+    change('Match output rect (size & position)', 'in', MapEdit.matchIn(s, quarter, 'both'));
+    change('Match size', 'in', MapEdit.matchIn(s, quarter, 'size'));
+    change('Match position', 'in', MapEdit.matchIn(s, quarter, 'position'));
+  }
+  items.push('-');
+  items.push({ label: 'Duplicate', run: duplicateSlice });
+  items.push({ label: 'Delete', run: deleteSlice, danger: true });
+  return items;
+}
+
+function showSliceMenu(s, v, x, y) {
+  const menu = $('ctx-menu');
+  menu.innerHTML = '';
+  for (const it of sliceMenuItems(s, v)) {
+    if (it === '-') {
+      menu.appendChild(document.createElement('hr'));
+      continue;
+    }
+    const b = document.createElement('button');
+    b.textContent = it.label;
+    b.disabled = !!it.disabled;
+    if (it.danger) b.classList.add('danger');
+    b.onclick = () => {
+      hideCtxMenu();
+      it.run();
+    };
+    menu.appendChild(b);
+  }
+  menu.classList.remove('hidden');
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 6)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 6)) + 'px';
+}
+
 function hideCtxMenu() {
   const m = $('ctx-menu');
   if (m) m.classList.add('hidden');
@@ -2215,6 +2273,7 @@ function openNewMappingModal() {
         </div>
         <div class="nm-preview-wrap" id="m-sketch"></div>
         <div class="split-summary" id="m-summary"></div>
+        <button id="nm-fit" class="hidden"></button>
       </div>
       <div class="modal-foot">
         <button id="m-cancel">Cancel</button>
@@ -2261,6 +2320,20 @@ function openNewMappingModal() {
       ? splitSketchSvg(r.l, r.out, false) + `<span class="nm-res">Output ${r.out.w}×${r.out.h}</span>`
       : '';
     $('m-apply').disabled = !usable;
+    // the rows do not fit: one click makes the output as large as they need
+    const need = r && !r.tooSmall && !r.l.fits && r.l.right >= 1 && r.l.bottom >= 1 && r.l.right <= 32768 && r.l.bottom <= 32768 ? r.l : null;
+    $('nm-fit').classList.toggle('hidden', !need);
+    if (need) {
+      $('nm-fit').textContent = `Make output ${need.right}×${need.bottom}`;
+      $('nm-fit').dataset.w = need.right;
+      $('nm-fit').dataset.h = need.bottom;
+    }
+  };
+  $('nm-fit').onclick = () => {
+    preset = -1;
+    $('nm-ow').value = $('nm-fit').dataset.w;
+    $('nm-oh').value = $('nm-fit').dataset.h;
+    update();
   };
   ['nm-w', 'nm-h', 'nm-ow', 'nm-oh', 'nm-panel'].forEach((id) => ($(id).oninput = update));
   document.querySelectorAll('#new-mapping [data-preset]').forEach((b) => {
@@ -6128,32 +6201,16 @@ function bindUI() {
   canvas.addEventListener('mousemove', (e) => { if (!drag) onMouseMove(e); });
   window.addEventListener('mouseup', onMouseUp);
   canvas.addEventListener('wheel', onWheel, { passive: false });
-  // right-click a slice in the Output view -> context menu with "Match input rect"
+  // right-click a slice -> context menu (in the Input view it matches the input rect to the output)
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     hideCtxMenu();
     if (bothView) setBand(bandAt(e.offsetY));
     if (page !== 'editor' || maskEditActive()) return;
     const s = sliceAt(e.offsetX, e.offsetY);
-    if (!s || view !== 'output') return;
+    if (!s) return;
     if (selId !== s.id) selectSlice(s.id);
-    const menu = $('ctx-menu');
-    menu.innerHTML = '';
-    const item = document.createElement('button');
-    item.textContent = 'Match input rect (size & position)';
-    item.onclick = () => {
-      pushHistory();
-      s.out = { x: s.in.x, y: s.in.y, w: s.in.w, h: s.in.h };
-      hideCtxMenu();
-      refreshProps();
-      refreshSliceList();
-      draw();
-      markDirty();
-    };
-    menu.appendChild(item);
-    menu.style.left = Math.min(e.clientX, window.innerWidth - 210) + 'px';
-    menu.style.top = Math.min(e.clientY, window.innerHeight - 50) + 'px';
-    menu.classList.remove('hidden');
+    showSliceMenu(s, view, e.clientX, e.clientY);
   });
   window.addEventListener('click', hideCtxMenu);
   window.addEventListener('blur', hideCtxMenu);

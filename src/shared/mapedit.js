@@ -174,5 +174,47 @@
     return Math.pow(1.25, notches);
   }
 
-  return { MAX_PARTS, partWidth, cutWidths, layout, summary, clipPolygon, splitSlice, partsOutsideMask, isMouseWheel, panDelta, notchFactor };
+  // ---------------- right-click actions on a slice ----------------
+  // A quarter turn swaps W and H: the input rect then shows 1:1 as a rotated output rect.
+  const swapIf = (r, quarter) => (quarter ? { w: r.h, h: r.w } : { w: r.w, h: r.h });
+
+  // Output rect that shows the input rect pixel for pixel: size and/or position
+  function matchOut(s, quarter, what) {
+    const sz = swapIf(s.in, quarter);
+    return {
+      x: what === 'size' ? s.out.x : s.in.x,
+      y: what === 'size' ? s.out.y : s.in.y,
+      w: what === 'position' ? s.out.w : sz.w,
+      h: what === 'position' ? s.out.h : sz.h,
+    };
+  }
+
+  // The other way round: input rect from the output rect
+  function matchIn(s, quarter, what) {
+    const sz = swapIf(s.out, quarter);
+    return {
+      x: what === 'size' ? s.in.x : s.out.x,
+      y: what === 'size' ? s.in.y : s.out.y,
+      w: what === 'position' ? s.in.w : sz.w,
+      h: what === 'position' ? s.in.h : sz.h,
+    };
+  }
+
+  // Same shape, as large as fits inside the bounds, in the middle
+  function fitIn(r, bounds) {
+    if (!(r.w > 0) || !(r.h > 0)) return { x: r.x, y: r.y, w: r.w, h: r.h };
+    const k = Math.min(bounds.w / r.w, bounds.h / r.h);
+    const w = Math.max(1, Math.round(r.w * k));
+    const h = Math.max(1, Math.round(r.h * k));
+    return { x: Math.round((bounds.w - w) / 2), y: Math.round((bounds.h - h) / 2), w, h };
+  }
+
+  // Same size, in the middle
+  function centerIn(r, bounds) {
+    return { x: Math.round((bounds.w - r.w) / 2), y: Math.round((bounds.h - r.h) / 2), w: r.w, h: r.h };
+  }
+
+  const sameRect = (a, b) => a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+
+  return { MAX_PARTS, matchOut, matchIn, fitIn, centerIn, sameRect, partWidth, cutWidths, layout, summary, clipPolygon, splitSlice, partsOutsideMask, isMouseWheel, panDelta, notchFactor };
 });
