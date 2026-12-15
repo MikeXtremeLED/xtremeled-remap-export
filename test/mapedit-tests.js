@@ -25,6 +25,21 @@ function run(ok) {
   assert.strictEqual(E.summary(plain, CANVAS), '3 rows: 2 × 3840 + 1 × 2720 px, fits on 3840×2160');
   ok('split: rows and summary of a 10400 wall');
 
+  // right-click: match, fit and center
+  const slice = { in: { x: 100, y: 50, w: 1920, h: 1080 }, out: { x: 7, y: 9, w: 960, h: 540 } };
+  assert.deepStrictEqual(E.matchOut(slice, false, 'both'), { x: 100, y: 50, w: 1920, h: 1080 });
+  assert.deepStrictEqual(E.matchOut(slice, false, 'size'), { x: 7, y: 9, w: 1920, h: 1080 }, 'size only keeps the position');
+  assert.deepStrictEqual(E.matchOut(slice, false, 'position'), { x: 100, y: 50, w: 960, h: 540 }, 'position only keeps the size');
+  assert.deepStrictEqual(E.matchOut(slice, true, 'size'), { x: 7, y: 9, w: 1080, h: 1920 }, 'a quarter turn swaps W and H');
+  assert.deepStrictEqual(E.matchIn(slice, false, 'both'), { x: 7, y: 9, w: 960, h: 540 });
+  assert.deepStrictEqual(E.matchIn(slice, false, 'size'), { x: 100, y: 50, w: 960, h: 540 });
+  assert.deepStrictEqual(E.matchIn(slice, false, 'position'), { x: 7, y: 9, w: 1920, h: 1080 });
+  assert.deepStrictEqual(E.fitIn({ x: 0, y: 0, w: 1000, h: 1000 }, { w: 3840, h: 2160 }), { x: 840, y: 0, w: 2160, h: 2160 }, 'fit keeps the shape and centers');
+  assert.deepStrictEqual(E.fitIn({ x: 5, y: 5, w: 100, h: 50 }, { w: 400, h: 400 }), { x: 0, y: 100, w: 400, h: 200 });
+  assert.deepStrictEqual(E.centerIn({ x: 0, y: 0, w: 1920, h: 1080 }, { w: 3840, h: 2160 }), { x: 960, y: 540, w: 1920, h: 1080 });
+  assert(E.sameRect(slice.in, { ...slice.in }) && !E.sameRect(slice.in, slice.out));
+  ok('right-click: match size / position, fit and center');
+
   const tall = E.layout({ totalW: 10400, rowH: 1000, partW: 3744, canvas: CANVAS });
   assert(!tall.fits && tall.bottom === 3000);
   assert(/^Does not fit/.test(E.summary(tall, CANVAS)));
