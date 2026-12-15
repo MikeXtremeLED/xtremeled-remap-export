@@ -584,12 +584,15 @@ function frameSelection() {
 
 function zoomButtons(factor) {
   const active = view;
-  for (const v of shownViews()) {
-    const b = bandRect(v);
-    view = v;
-    zoomAt(b.x + b.w / 2, b.y + b.h / 2, factor);
+  try {
+    for (const v of shownViews()) {
+      const b = bandRect(v);
+      view = v;
+      zoomAt(b.x + b.w / 2, b.y + b.h / 2, factor);
+    }
+  } finally {
+    view = active;
   }
-  view = active;
   updateZoomLabel();
 }
 
@@ -666,23 +669,26 @@ function draw() {
     return;
   }
   const active = view;
-  for (const v of ['input', 'output']) {
-    const b = bandRect(v);
-    view = v;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(b.x, b.y, b.w, b.h);
-    ctx.clip();
-    drawView();
-    drawRulers(b);
-    ctx.font = 'bold 10px -apple-system, "Segoe UI", sans-serif';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'top';
-    ctx.fillStyle = v === active ? '#f7941e' : '#8b9195';
-    ctx.fillText(v === 'input' ? 'INPUT' : `OUTPUT · ${activeScreen().name}`, b.x + b.w - 8, b.y + RULER + 5);
-    ctx.restore();
+  try {
+    for (const v of ['input', 'output']) {
+      const b = bandRect(v);
+      view = v;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(b.x, b.y, b.w, b.h);
+      ctx.clip();
+      drawView();
+      drawRulers(b);
+      ctx.font = 'bold 10px -apple-system, "Segoe UI", sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = v === active ? '#f7941e' : '#8b9195';
+      ctx.fillText(v === 'input' ? 'INPUT' : `OUTPUT · ${activeScreen().name}`, b.x + b.w - 8, b.y + RULER + 5);
+      ctx.restore();
+    }
+  } finally {
+    view = active; // an error while drawing must not leave the other band active
   }
-  view = active;
   ctx.fillStyle = '#2f3438';
   ctx.fillRect(0, bandRect('output').y, cw, 1);
 }
@@ -1315,8 +1321,11 @@ function onMouseMove(e) {
   }
   const active = view;
   view = bandAt(e.offsetY);
-  trackMouse(e);
-  view = active;
+  try {
+    trackMouse(e);
+  } finally {
+    view = active;
+  }
 }
 
 function trackMouse(e) {
@@ -1394,19 +1403,22 @@ function onWheel(e) {
   e.preventDefault();
   const active = view;
   if (bothView) view = bandAt(e.offsetY);
-  const t = vt[view];
-  const mouse = MapEdit.isMouseWheel(e, IS_MAC);
-  if (mouse) {
-    zoomAt(e.offsetX, e.offsetY, MapEdit.notchFactor(e));
-  } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
-    zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.01)); // pinch on a trackpad
-  } else {
-    const pan = MapEdit.panDelta(e);
-    t.ox -= pan.x;
-    t.oy -= pan.y;
-    draw();
+  try {
+    const t = vt[view];
+    const mouse = MapEdit.isMouseWheel(e, IS_MAC);
+    if (mouse) {
+      zoomAt(e.offsetX, e.offsetY, MapEdit.notchFactor(e));
+    } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey) {
+      zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.01)); // pinch on a trackpad
+    } else {
+      const pan = MapEdit.panDelta(e);
+      t.ox -= pan.x;
+      t.oy -= pan.y;
+      draw();
+    }
+  } finally {
+    view = active;
   }
-  view = active;
 }
 
 function zoomAt(px, py, factor) {
