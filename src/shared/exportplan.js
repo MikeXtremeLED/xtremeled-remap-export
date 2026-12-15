@@ -287,7 +287,12 @@
     const multiScreen = project.screens.length > 1;
     const targets = [];
     if (outMode === 'separate' || outMode === 'both') {
+      // an output without slices would only give a black file: it is left out while others have content
+      const firstId = project.screens[0].id;
+      const hasSlices = (sc) => project.slices.some((s) => s.enabled !== false && (s.screenId || firstId) === sc.id);
+      const anyContent = project.screens.some(hasSlices);
       for (const screen of project.screens) {
+        if (anyContent && !hasSlices(screen)) continue;
         targets.push({ proj: null, screen, suffix: multiScreen ? `_${io.sanitizeName(screen.name)}` : '' });
       }
     }

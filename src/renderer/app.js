@@ -360,6 +360,7 @@ function migrateProject(p) {
   }
   delete p.output;
   p.refs = p.refs || { input: null, output: null };
+  ProjectDoc.splitOutputRef(p); // before 2.1 the outputs shared one reference image
   p.exportList = p.exportList || [];
   p.slices = p.slices.map((s) => newSliceDefaults(s));
   p.slices.forEach((s) => {
@@ -457,9 +458,38 @@ function makeRef(dataUrl, name, opacity) {
   ProjectDoc.internRefs(holder, rememberRef);
   return holder.refs.input;
 }
+// The Input view has one reference image for the project; every output has its own
+function getRef(v) {
+  return v === 'input' ? project.refs.input : activeScreen().ref || null;
+}
+function setRef(v, ref) {
+  if (v === 'input') project.refs.input = ref;
+  else if (ref) activeScreen().ref = ref;
+  else delete activeScreen().ref;
+}
+// The picture on screen follows the selected output; load it when the selection moved
+let outRefPending = null;
+let outRefFailed = null;
+function syncOutputRef() {
+  const ref = getRef('output');
+  const key = (ref && ref.key) || null;
+  if (refImgKeys.output === key) return;
+  if (!key) {
+    refImgs.output = null;
+    refImgKeys.output = null;
+    return;
+  }
+  if (outRefPending === key || outRefFailed === key) return;
+  outRefPending = key;
+  loadRefImage('output').then(() => {
+    outRefPending = null;
+    if (refImgKeys.output !== key) outRefFailed = key; // the file is gone: do not retry on every draw
+    draw();
+  });
+}
 function loadRefImage(v) {
   return new Promise((resolve) => {
-    const ref = project.refs[v];
+    const ref = getRef(v);
     const key = ref && ref.key;
     if (key && refImgs[v] && refImgKeys[v] === key) return resolve(); // already decoded
     const dataUrl = key ? refStore.get(key) : null;
@@ -479,12 +509,14 @@ async function loadAllRefs() {
 }
 // After a restart the images come back from the store on disk
 async function restoreStoredRefs() {
-  for (const v of ['input', 'output']) {
-    const ref = project.refs[v];
+  const holders = [{ get: () => project.refs.input, drop: () => { project.refs.input = null; } }];
+  project.screens.forEach((sc) => holders.push({ get: () => sc.ref, drop: () => { delete sc.ref; } }));
+  for (const h of holders) {
+    const ref = h.get();
     if (!ref || !ref.key || refStore.has(ref.key)) continue;
     const dataUrl = await api.refGet(ref.key).catch(() => null);
     if (dataUrl) refStore.set(ref.key, dataUrl);
-    else project.refs[v] = null;
+    else h.drop();
   }
 }
 
@@ -662,6 +694,7 @@ function draw() {
   if (!bothView) {
     drawView();
     drawFrameTag();
+    drawEmptyOutputNote();
     drawRulers(bandRect(view));
     return;
   }
@@ -674,6 +707,7 @@ function draw() {
     ctx.rect(b.x, b.y, b.w, b.h);
     ctx.clip();
     drawView();
+    drawEmptyOutputNote();
     drawRulers(b);
     ctx.font = 'bold 10px -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'right';
@@ -688,6 +722,23 @@ function draw() {
 }
 
 // The output's name and size inside its own frame, when the frame is big enough to hold it
+function drawEmptyOutputNote() {
+  if (view !== 'output' || visibleSlices('output').length) return;
+  const t = vt.output;
+  const { w: W, h: H } = worldSize('output');
+  const cx = toScreenX(W / 2), cy = toScreenY(H / 2);
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#8b9195';
+  const size = Math.max(11, Math.min(15, W * t.scale / 40));
+  ctx.font = `600 ${size}px -apple-system, "Segoe UI", sans-serif`;
+  ctx.fillText(`${activeScreen().name} has no slices yet`, cx, cy - size);
+  ctx.font = `${size}px -apple-system, "Segoe UI", sans-serif`;
+  ctx.fillText('Add one with ＋ ▾ at the top left, then Slice.', cx, cy + size);
+  ctx.restore();
+}
+
 function drawFrameTag() {
   if (view !== 'output') return;
   const t = vt.output;
@@ -775,6 +826,7 @@ function drawRulers(b) {
 
 // One view of the mapping, in the current `view`
 function drawView() {
+  if (view === 'output') syncOutputRef();
   const t = vt[view];
   const { w: W, h: H } = worldSize(view);
 
@@ -787,7 +839,7 @@ function drawView() {
   ctx.clip();
   drawCheckerBg(ctx, cx, cy, cwid, chei);
 
-  const ref = project.refs[view];
+  const ref = getRef(view);
   if (ref && refImgs[view]) {
     ctx.globalAlpha = ref.opacity != null ? ref.opacity : 0.6;
     ctx.drawImage(refImgs[view], cx, cy, cwid, chei);
@@ -1571,6 +1623,8 @@ function refreshScreenSelectors() {
   if (!project.screens.some((sc) => sc.id === rp.screenId)) rp.screenId = project.screens[0].id;
   rpsel.value = rp.screenId;
   rpsel.classList.toggle('hidden', !(project.screens.length > 1 && (rp.viewMode === 'output' || ck.active)));
+  refreshRefPanel(); // the reference image belongs to the selected output
+  $('output-hint').classList.toggle('hidden', project.screens.length > 1);
 }
 
 // Write a value into a form field, but never into the one the user is typing in.
@@ -1666,8 +1720,8 @@ function refreshOutLockBtn() {
 }
 
 function refreshRefPanel() {
-  $('ref-view-label').textContent = view === 'input' ? 'Input' : 'Output';
-  const ref = project.refs[view];
+  $('ref-view-label').textContent = view === 'input' ? 'Input' : activeScreen().name;
+  const ref = getRef(view);
   $('ref-name').textContent = ref ? ref.name || 'image' : 'no image';
   $('ref-opacity').value = Math.round(((ref && ref.opacity) != null ? ref.opacity : 0.6) * 100);
 }
@@ -1906,6 +1960,7 @@ function duplicateScreen() {
   if (!scr) return;
   pushHistory();
   const copy = { id: 'scr' + Math.random().toString(36).slice(2, 7), name: scr.name + ' copy', width: scr.width, height: scr.height };
+  if (scr.ref) copy.ref = { ...scr.ref };
   project.screens.splice(project.screens.indexOf(scr) + 1, 0, copy);
   // copy the screen's slices too
   const newSlices = project.slices
@@ -5745,7 +5800,7 @@ async function setReferenceFromPath(p) {
   pushHistory();
   const dataUrl = await api.readFileDataUrl(p);
   const pp = await api.pathParse(p);
-  project.refs[view] = makeRef(dataUrl, pp.base + pp.ext, parseInt($('ref-opacity').value, 10) / 100);
+  setRef(view, makeRef(dataUrl, pp.base + pp.ext, parseInt($('ref-opacity').value, 10) / 100));
   await loadRefImage(view);
   refreshRefPanel();
   draw();
@@ -5807,15 +5862,16 @@ function bindUI() {
   $('btn-ref-load').onclick = loadReference;
   $('btn-ref-clear').onclick = () => {
     pushHistory();
-    project.refs[view] = null;
+    setRef(view, null);
     refImgs[view] = null;
+    refImgKeys[view] = null;
     refreshRefPanel();
     draw();
     markDirty();
   };
   $('ref-opacity').oninput = () => {
-    if (project.refs[view]) {
-      project.refs[view].opacity = parseInt($('ref-opacity').value, 10) / 100;
+    if (getRef(view)) {
+      getRef(view).opacity = parseInt($('ref-opacity').value, 10) / 100;
       draw();
       markDirty();
     }
@@ -5846,17 +5902,12 @@ function bindUI() {
   $('add-screen-item').onclick = () => {
     pushHistory();
     const n = project.screens.length + 1;
-    const sc = { id: 'scr' + Math.random().toString(36).slice(2, 7), name: 'Output #' + n, width: 1920, height: 1080 };
+    // a new output starts empty, in the size of the last one (outputs of a show are usually alike)
+    const last = project.screens[project.screens.length - 1];
+    const sc = { id: 'scr' + Math.random().toString(36).slice(2, 7), name: 'Output #' + n, width: last.width, height: last.height };
     project.screens.push(sc);
-    // a new output always starts with one slice (full input -> full output)
-    project.slices.push(newSliceDefaults({
-      id: uid(),
-      name: 'Slice 1',
-      screenId: sc.id,
-      in: { x: 0, y: 0, w: project.input.width, h: project.input.height },
-      out: { x: 0, y: 0, w: sc.width, h: sc.height },
-    }));
     selectScreen(sc.id);
+    if (!bothView && view === 'input') switchView('output'); // show the new output right away
     markDirty();
   };
   $('add-slice-item').onclick = () => addSlice();
