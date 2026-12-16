@@ -1168,9 +1168,18 @@ async function compareFrame(input, run) {
       const b = buildArgs(input.project, { ...input.job, outDir: null, allowPad: true, inSec: atSec, outSec: null, pngTime: atSec, outPath: encoded }, opts, probe);
       const args = b.args.slice();
       args.splice(args.indexOf('-progress'), 0, '-frames:v', '1', '-an');
-      await runCheckStep(ffPath, args);
+      // The bundled ffmpeg 8 reads a DXV frame with a skewed stride unless the width is a
+      // multiple of 16 (the file itself is fine: ffmpeg 6 reads it back exactly). Only this
+      // picture is affected, so it is encoded from the lossless frame with black added on the
+      // right, and cropped back after decoding. The export itself is not touched.
+      const dxvPad = viewCodec === 'dxv' && OW % 16 !== 0 ? Math.ceil(OW / 16) * 16 : 0;
+      if (dxvPad) {
+        await runCheckStep(ffPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', mapFile, '-frames:v', '1', '-vf', `pad=${dxvPad}:${OH}:0:0:black`, '-c:v', 'dxv', '-pix_fmt', 'rgba', encoded]);
+      } else {
+        await runCheckStep(ffPath, args);
+      }
       if (run !== checkRun) return { stale: true };
-      await runCheckStep(ffPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', encoded, '-frames:v', '1', '-c:v', 'png', decoded]);
+      await runCheckStep(ffPath, ['-hide_banner', '-loglevel', 'error', '-y', '-i', encoded, '-frames:v', '1', ...(dxvPad ? ['-vf', `crop=${OW}:${OH}:0:0`] : []), '-c:v', 'png', decoded]);
       image = decoded;
     } catch (e) {
       codecProblem = `The picture could not be rendered through ${def.label} here.`;
